@@ -1,0 +1,5 @@
+{
+  "adb_port": "5555",
+  "target_resource": "wood",
+  "max_marches": "3/3"
+}

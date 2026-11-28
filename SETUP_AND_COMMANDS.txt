@@ -1,0 +1,118 @@
+======================================================================
+RISE OF KINGDOMS (960x540) LDPLAYER BOT - SETUP & CMD COMMANDS GUIDE
+======================================================================
+
+----------------------------------------------------------------------
+1. HOW TO SET UP THE PROJECT
+----------------------------------------------------------------------
+
+Step 1: Install Python
+  - Install Python 3.10 or newer and make sure `python` is in your PATH.
+
+Step 2: Install Dependencies
+  - Open CMD inside the project root folder and run:
+      python -m pip install -r requirements.txt
+
+Step 3: Configure LDPlayer
+  - Open LDPlayer Settings -> Display and set resolution to 960 x 540
+    (landscape) with a fixed window size.
+  - Enable ADB debugging in LDPlayer Settings -> Other settings.
+  - Note the emulator's ADB port (e.g., 5555, 5557, 5559).
+  - Make sure `adb` is installed and accessible in your Windows PATH.
+
+Step 4: Configure Your Bot Profile(s)
+  - Edit `profiles/bot_5557.json` (or add more `profiles/bot_<port>.json`
+    files for additional emulator instances):
+      {
+        "adb_port": "5557",
+        "target_resource": "food",
+        "max_marches": "3/3"
+      }
+  - Optional profile setting:
+      "minus_clicks": 5   (number of '-' taps to reach the lowest tier)
+
+Step 5: Verify Icon Templates (`assets/icons/` & `icon_registry.py`)
+  - All icon filenames are configured in one place: `icon_registry.py`.
+  - Place cropped 960x540 PNG screenshots into `assets/icons/` and update
+    their filenames in `icon_registry.py`.
+  - Included real icons: `max_march2.png`, `max_march3.png`, `city_button.png`,
+      `map_button.png`, `find_button.png`, `rss_food.png`, `minus_button.png`,
+      `seach_button.png` (or `search_button.png`), `gather_button.png`,
+      `new_troop_button.png`, `march_button.png`.
+  - Still placeholders (replace before live farming with these settings):
+      `rss_wood_placeholder.png`, `rss_stone_placeholder.png`,
+      `rss_gold_placeholder.png`, `rss_gems_placeholder.png`, and
+      `max_march1` / `max_march4`..`max_march7`.
+  - Both singular (`max_march3`) and plural (`max_marches3`) CLI icon keys
+      resolve automatically to `max_march3.png`.
+
+Step 6: Verify Everything Works Offline First
+  - Run the automated test suite:
+      python -m unittest discover -s tests -v
+  - Run one offline dry-run cycle:
+      python core/bot_worker.py --profile profiles/bot_5557.json --mock --scenario happy_path --once
+
+----------------------------------------------------------------------
+2. CMD COMMANDS REFERENCE
+----------------------------------------------------------------------
+
+[A] AUTOMATED TESTS
+  python -m unittest discover -s tests -v
+      Runs all unit tests (FSM loop, find-then-click, failure banner,
+      CLI commands, dashboard API, and multi-bot launcher).
+
+[B] SINGLE BOT EXECUTION (`core/bot_worker.py`)
+  python core/bot_worker.py --profile profiles/bot_5557.json --once
+      Runs ONE live farming cycle on LDPlayer port 5557 and exits.
+
+  python core/bot_worker.py --profile profiles/bot_5557.json
+      Runs the farming loop continuously on port 5557 until halted or
+      a fatal error stops the worker.
+
+  python core/bot_worker.py --profile profiles/bot_5557.json --mock --scenario happy_path --once
+      Runs ONE offline mock cycle without needing LDPlayer.
+      Available --scenario values:
+        happy_path
+        city_and_minus_level_recovery
+        no_free_march_wait
+        error_stop
+
+  Add `--no-cmd` to any worker command to suppress opening a separate
+  Windows CMD log tail window.
+
+[C] MULTI-BOT LAUNCHER (`master_launcher.py`)
+  python master_launcher.py
+      Runs all profiles in `profiles/*.json` concurrently (one thread
+      per bot so cooldown waits do not block other bots).
+
+  python master_launcher.py --profile bot_5557 --once
+      Runs ONE live cycle for only `bot_5557`.
+
+  python master_launcher.py --mock --once
+      Runs ONE offline mock cycle across all configured profiles.
+
+[D] CLI DIAGNOSTIC & CONTROL COMMANDS (`bot_cli.py`)
+  (Add `--mock` to any command below to test offline.)
+
+  python bot_cli.py screenshot 5557
+      Captures and saves a normalized 960x540 screenshot from port 5557
+      into `screenshots/screen_5557.png`.
+
+  python bot_cli.py find 5557 rss_food
+      Checks if `rss_food` is visible on port 5557 via OpenCV and prints
+      match confidence and coordinates.
+
+  python bot_cli.py click 5557 minus_button --times 5
+      Locates `minus_button` via OpenCV and taps it 5 times. Refuses to
+      tap if the icon is not found on screen.
+
+  python bot_cli.py halt 5557
+      Writes an atomic IPC stop command and terminates any running
+      `bot_worker.py` process bound to port 5557.
+
+[E] LOCAL WEB DASHBOARD (`dashboard/server.py`)
+  python dashboard/server.py
+      Starts the live ADB dashboard at http://127.0.0.1:8080.
+
+  python dashboard/server.py --mock
+      Starts the dashboard in offline mock mode at http://127.0.0.1:8080.

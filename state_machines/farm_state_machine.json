@@ -1,0 +1,79 @@
+{
+  "_documentation": {
+    "name": "farm_state_machine",
+    "architecture": "Domain-level finite state machine (Option A)",
+    "game": "Rise of Kingdoms (960x540 resolution)",
+    "policy": "Strict 'find then click': every click locates its icon via OpenCV template matching first; capture/template errors are distinguished from absent icons.",
+    "workflow_summary": "1. check_profile reloads profile JSON and verifies ADB connectivity. 2. check_march_capacity checks whether the profile's max-march icon is visible (found -> wait_cooldown, not found -> ensure_world_map, capture/template error -> error_recovery). 3. ensure_world_map checks city_button and map_button on a single screenshot and switches to World Map with a bounded retry limit. 4. search_node opens Find, selects the profile's target_resource (e.g. food), clicks '-' 5 times to select the lowest tier, clicks search_button, and verifies gather_button (ignoring node ownership). 5. dispatch_march executes gather -> new_troop -> march and loops back to check_march_capacity. 6. wait_cooldown sleeps 15 +/- 10 min in interruptible steps and loops back to check_profile. 7. error_recovery logs the failure reason prominently and either retries transient UI glitches up to the configured limit or halts cleanly in stop."
+  },
+  "initial_state": "check_profile",
+  "terminal_states": ["stop"],
+  "states": [
+    {
+      "name": "check_profile",
+      "category": "setup",
+      "description": "Reloads the bot profile JSON, synchronizes ADB port/logger settings, and verifies ADB connectivity."
+    },
+    {
+      "name": "check_march_capacity",
+      "category": "check",
+      "description": "Checks for the profile's max_march icon on screen. Found -> wait_cooldown; not found -> ensure_world_map; capture/template error -> error_recovery."
+    },
+    {
+      "name": "ensure_world_map",
+      "category": "navigation",
+      "description": "Verifies World Map view (city_button) or switches from City view (map_button) using a single frame per check with bounded retries."
+    },
+    {
+      "name": "search_node",
+      "category": "search",
+      "description": "Opens Find, selects target_resource (e.g. rss_food), clicks '-' 5 times for lowest tier, searches, and verifies gather_button (no ownership check)."
+    },
+    {
+      "name": "dispatch_march",
+      "category": "action",
+      "description": "Clicks gather_button -> new_troop_button -> march_button via strict find-then-click and increments dispatched_marches."
+    },
+    {
+      "name": "wait_cooldown",
+      "category": "wait",
+      "description": "Sleeps 15 +/- 10 minutes in interruptible 0.5s increments before returning to check_profile."
+    },
+    {
+      "name": "error_recovery",
+      "category": "recovery",
+      "description": "Logs the failure reason prominently and either attempts bounded recovery back to check_profile for transient UI errors or transitions to stop."
+    },
+    {
+      "name": "stop",
+      "category": "terminal",
+      "description": "Terminal halted state reached on fatal error or explicit halt request."
+    }
+  ],
+  "transitions": [
+    { "source": "check_profile", "trigger": "ready", "dest": "check_march_capacity" },
+    { "source": "check_profile", "trigger": "error", "dest": "error_recovery" },
+
+    { "source": "check_march_capacity", "trigger": "march_free", "dest": "ensure_world_map" },
+    { "source": "check_march_capacity", "trigger": "marches_full", "dest": "wait_cooldown" },
+    { "source": "check_march_capacity", "trigger": "error", "dest": "error_recovery" },
+
+    { "source": "ensure_world_map", "trigger": "on_world_map", "dest": "search_node" },
+    { "source": "ensure_world_map", "trigger": "retry_map_check", "dest": "ensure_world_map" },
+    { "source": "ensure_world_map", "trigger": "error", "dest": "error_recovery" },
+
+    { "source": "search_node", "trigger": "node_found", "dest": "dispatch_march" },
+    { "source": "search_node", "trigger": "error", "dest": "error_recovery" },
+
+    { "source": "dispatch_march", "trigger": "dispatched", "dest": "check_march_capacity" },
+    { "source": "dispatch_march", "trigger": "error", "dest": "error_recovery" },
+
+    { "source": "wait_cooldown", "trigger": "wait_done", "dest": "check_profile" },
+    { "source": "wait_cooldown", "trigger": "halted", "dest": "stop" },
+
+    { "source": "error_recovery", "trigger": "recover", "dest": "check_profile" },
+    { "source": "error_recovery", "trigger": "fatal", "dest": "stop" },
+
+    { "source": "*", "trigger": "halt", "dest": "stop" }
+  ]
+}

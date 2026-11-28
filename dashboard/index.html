@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rise of Kingdoms (960x540) — Live Bot Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* Offline-safe fallback styling when Tailwind/Google Fonts CDN is unavailable */
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background-color: #0b0f17;
+      color: #e2e8f0;
+      line-height: 1.45;
+    }
+    .mono, code, pre { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .fallback-card { background: #111827; border: 1px solid #1e293b; border-radius: 12px; padding: 16px; }
+    .fallback-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .fallback-input {
+      width: 100%;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    .fallback-btn {
+      cursor: pointer;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #e2e8f0;
+    }
+    .fallback-btn-primary { background: #4f46e5; border-color: #6366f1; color: #ffffff; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body class="min-h-screen bg-[#0b0f17] text-slate-100 p-4 sm:p-6">
+  <div class="max-w-5xl mx-auto space-y-5">
+
+    <header class="fallback-card bg-[#111827] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-base sm:text-lg font-semibold text-white">Rise of Kingdoms Bot Dashboard</h1>
+          <span class="text-xs mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">960×540</span>
+          <span id="modeBadge" class="text-xs mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Connecting...</span>
+        </div>
+        <p class="text-xs text-slate-400 mt-1">
+          Connected live to <code>dashboard/server.py</code> • Domain-level FSM • Strict find-then-click
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="selectScenario" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white mono hidden"></select>
+        <button id="btnRefreshStatus" type="button" class="fallback-btn px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition">
+          Refresh
+        </button>
+        <button id="btnToggleJsonModal" type="button" class="fallback-btn px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 mono transition">
+          View FSM JSON
+        </button>
+        <button id="btnRunAll" type="button" class="fallback-btn fallback-btn-primary px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white transition">
+          Run Cycle (All)
+        </button>
+      </div>
+    </header>
+
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-200">Configured Bot Profiles (<code>profiles/*.json</code>)</h2>
+        <span class="text-xs text-slate-400 mono">Edits persist atomically to disk via <code>POST /api/profile</code></span>
+      </div>
+      <div id="botCardsGrid" class="fallback-grid grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+    </section>
+
+    <section class="fallback-card bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div>
+          <h2 class="text-sm font-semibold text-white">State Machine Execution Trace</h2>
+          <p class="text-xs text-slate-400">Live step results returned by non-blocking <code>POST /api/run</code> + <code>GET /api/jobs/&lt;id&gt;</code></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="filterBotOutput" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 mono">
+            <option value="all">All Bots</option>
+          </select>
+          <button id="btnClearOutput" type="button" class="fallback-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition">
+            Clear
+          </button>
+        </div>
+      </div>
+      <div id="outputConsole" class="bg-black border border-slate-800 rounded-lg p-3.5 h-80 overflow-y-auto space-y-1.5 mono text-xs"></div>
+    </section>
+  </div>
+
+  <!-- Modal: Authoritative state_machines/farm_state_machine.json from backend -->
+  <div id="jsonModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="fallback-card bg-[#111827] border border-slate-700 rounded-xl max-w-4xl w-full p-5 space-y-3 max-h-[88vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <div>
+          <h3 class="text-sm font-semibold text-white mono">state_machines/farm_state_machine.json</h3>
+          <p class="text-xs text-slate-400">Loaded live from <code>GET /api/state-machine</code></p>
+        </div>
+        <button id="btnCloseJsonModal" type="button" class="fallback-btn px-2.5 py-1 rounded bg-slate-800 text-xs text-slate-300 hover:text-white">Close</button>
+      </div>
+      <pre id="jsonModalContent" class="flex-1 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg p-3.5 text-xs mono text-emerald-300"></pre>
+    </div>
+  </div>
+
+  <div id="toastBanner" class="fixed bottom-4 right-4 hidden bg-slate-900 border border-indigo-500/50 text-slate-100 px-3.5 py-2 rounded-lg shadow-lg text-xs mono"></div>
+
+  <script>
+    const uiState = {
+      mockMode: false,
+      scenarios: [],
+      bots: [],
+      outputs: [],
+    };
+
+    function notify(msg) {
+      const el = document.getElementById('toastBanner');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch('/api/status');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        uiState.mockMode = Boolean(data.mock_mode);
+        uiState.scenarios = data.scenarios || [];
+        uiState.bots = data.bots || [];
+
+        const badge = document.getElementById('modeBadge');
+        badge.textContent = uiState.mockMode ? 'MODE: MOCK' : 'MODE: REAL ADB';
+        badge.className = uiState.mockMode
+          ? 'text-xs mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30'
+          : 'text-xs mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+
+        const scenarioSelect = document.getElementById('selectScenario');
+        if (uiState.mockMode && uiState.scenarios.length > 0) {
+          const prev = scenarioSelect.value || 'happy_path';
+          scenarioSelect.innerHTML = uiState.scenarios
+            .map(s => `<option value="${escapeHtml(s)}" ${s === prev ? 'selected' : ''}>scenario: ${escapeHtml(s)}</option>`)
+            .join('');
+          scenarioSelect.classList.remove('hidden');
+        } else {
+          scenarioSelect.classList.add('hidden');
+        }
+
+        syncFilterOptions();
+        renderBotCards();
+      } catch (err) {
+        notify(`Failed to load /api/status: ${err.message}`);
+      }
+    }
+
+    function syncFilterOptions() {
+      const select = document.getElementById('filterBotOutput');
+      const prev = select.value;
+      const options = ['<option value="all">All Bots</option>'].concat(
+        uiState.bots.map(b => `<option value="${escapeHtml(b.profile_name)}">${escapeHtml(b.profile_name)} (Port ${escapeHtml(b.adb_port)})</option>`)
+      );
+      select.innerHTML = options.join('');
+      if ([...select.options].some(o => o.value === prev)) select.value = prev;
+    }
+
+    function appendRunResults(results) {
+      for (const run of results || []) {
+        const port = run.profile?.adb_port || '?';
+        for (const step of run.steps || []) {
+          uiState.outputs.push({
+            profile_name: run.profile_name,
+            adb_port: port,
+            from_state: step.from_state,
+            to_state: step.to_state,
+            trigger: step.trigger_fired || 'terminal',
+            ok: step.ok,
+            output: step.output,
+          });
+        }
+      }
+      if (uiState.outputs.length > 200) {
+        uiState.outputs = uiState.outputs.slice(-200);
+      }
+      renderOutputConsole();
+    }
+
+    async function pollJob(jobId) {
+      while (true) {
+        await new Promise(r => setTimeout(r, 400));
+        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+        const job = await res.json();
+        if (!res.ok) throw new Error(job.error || `HTTP ${res.status}`);
+        if (job.status === 'completed') {
+          appendRunResults(job.results);
+          await fetchStatus();
+          notify('Cycle complete');
+          return;
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || 'Background cycle failed');
+        }
+      }
+    }
+
+    async function runFarmCycle(profileName = null) {
+      const scenario = document.getElementById('selectScenario').value || 'happy_path';
+      notify(profileName ? `Started cycle for ${profileName}...` : 'Started cycle for all bots...');
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            command: 'farm_state_machine',
+            profile_name: profileName,
+            scenario,
+            async: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        if (data.job_id) {
+          await fetchStatus();
+          await pollJob(data.job_id);
+        } else {
+          appendRunResults(data.results);
+          await fetchStatus();
+          notify('Cycle complete');
+        }
+      } catch (err) {
+        notify(`Run failed: ${err.message}`);
+      }
+    }
+
+    async function haltWorker(adbPort) {
+      try {
+        const res = await fetch('/api/halt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adb_port: adbPort }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        notify(`Halt sent to port ${adbPort}`);
+        await fetchStatus();
+      } catch (err) {
+        notify(`Halt failed: ${err.message}`);
+      }
+    }
+
+    async function updateProfileSetting(profileName, settings) {
+      try {
+        const res = await fetch('/api/profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile_name: profileName, settings }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        notify(`Saved ${profileName}.json`);
+        await fetchStatus();
+      } catch (err) {
+        notify(`Profile update failed: ${err.message}`);
+      }
+    }
+
+    function renderBotCards() {
+      const grid = document.getElementById('botCardsGrid');
+      grid.innerHTML = '';
+
+      uiState.bots.forEach((bot) => {
+        const card = document.createElement('div');
+        card.className = 'fallback-card bg-[#111827] border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-4';
+
+        const runBadge = bot.script_running
+          ? '<span class="px-2 py-0.5 rounded text-[11px] mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">RUNNING</span>'
+          : '<span class="px-2 py-0.5 rounded text-[11px] mono bg-slate-800 text-slate-400 border border-slate-700">IDLE / STOPPED</span>';
+
+        const adbBadge = bot.adb_port_visible
+          ? `<span class="px-2 py-0.5 rounded text-[11px] mono bg-sky-500/15 text-sky-300 border border-sky-500/30">ADB ${escapeHtml(bot.adb_port)}: ONLINE</span>`
+          : `<span class="px-2 py-0.5 rounded text-[11px] mono bg-rose-500/15 text-rose-300 border border-rose-500/30">ADB ${escapeHtml(bot.adb_port)}: OFFLINE</span>`;
+
+        const p = bot.profile_settings || {};
+        const minusVal = p.minus_clicks !== undefined ? p.minus_clicks : 5;
+        card.innerHTML = `
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-semibold text-white mono">${escapeHtml(bot.profile_file)}</span>
+              <button data-act="halt" data-port="${escapeHtml(bot.adb_port)}" type="button"
+                class="fallback-btn text-xs px-2.5 py-1 rounded-md border bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25 transition">
+                Halt
+              </button>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              ${runBadge}
+              ${adbBadge}
+              <span class="px-2 py-0.5 rounded text-[11px] mono bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">state: ${escapeHtml(bot.current_state || 'idle')}</span>
+            </div>
+
+            <pre class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs mono text-emerald-300 overflow-x-auto">${escapeHtml(JSON.stringify(p, null, 2))}</pre>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">target_resource</label>
+                <select data-act="edit-resource" data-name="${escapeHtml(bot.profile_name)}" class="fallback-input w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white mono">
+                  ${['food', 'wood', 'stone', 'gold', 'gems'].map(r => `<option value="${r}" ${p.target_resource === r ? 'selected' : ''}>${r}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">max_marches</label>
+                <select data-act="edit-marches" data-name="${escapeHtml(bot.profile_name)}" class="fallback-input w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white mono">
+                  ${['1/1', '2/2', '3/3', '4/4', '5/5', '6/6', '7/7'].map(m => `<option value="${m}" ${p.max_marches === m ? 'selected' : ''}>${m}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">adb_port</label>
+                <input data-act="edit-port" data-name="${escapeHtml(bot.profile_name)}" type="text" value="${escapeHtml(p.adb_port || bot.adb_port)}" class="fallback-input w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white mono" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">minus_clicks</label>
+                <input data-act="edit-minus" data-name="${escapeHtml(bot.profile_name)}" type="number" min="1" max="20" value="${escapeHtml(minusVal)}" class="fallback-input w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white mono" />
+              </div>
+            </div>
+          </div>
+
+          <button data-act="run-sm" data-name="${escapeHtml(bot.profile_name)}" type="button"
+            class="fallback-btn fallback-btn-primary w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium mono transition">
+            Run Farm Cycle
+          </button>
+        `;
+
+        card.addEventListener('click', (e) => {
+          const btn = e.target.closest('button');
+          if (!btn) return;
+          const act = btn.getAttribute('data-act');
+          if (act === 'run-sm') runFarmCycle(btn.getAttribute('data-name'));
+          if (act === 'halt') haltWorker(btn.getAttribute('data-port'));
+        });
+
+        card.addEventListener('change', (e) => {
+          const el = e.target;
+          const act = el.getAttribute('data-act');
+          const name = el.getAttribute('data-name');
+          if (act === 'edit-resource') updateProfileSetting(name, { target_resource: el.value });
+          if (act === 'edit-marches') updateProfileSetting(name, { max_marches: el.value });
+          if (act === 'edit-port') updateProfileSetting(name, { adb_port: el.value.trim() });
+          if (act === 'edit-minus') updateProfileSetting(name, { minus_clicks: parseInt(el.value, 10) });
+        });
+
+        grid.appendChild(card);
+      });
+    }
+
+    function renderOutputConsole() {
+      const container = document.getElementById('outputConsole');
+      const filterVal = document.getElementById('filterBotOutput').value;
+      const list = filterVal === 'all'
+        ? uiState.outputs
+        : uiState.outputs.filter(o => o.profile_name === filterVal);
+
+      if (list.length === 0) {
+        container.innerHTML = '<div class="text-slate-500">No steps recorded yet. Click "Run Farm Cycle" on any bot card.</div>';
+        return;
+      }
+
+      container.innerHTML = list.map(item => {
+        const badgeClass = item.ok
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+          : 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+        return `
+          <div class="py-1 px-2 rounded bg-slate-900/70 border border-slate-800/80 flex flex-wrap items-center gap-2">
+            <span class="text-indigo-300">[${escapeHtml(item.profile_name)}:${escapeHtml(item.adb_port)}]</span>
+            <span class="text-white font-semibold">[${escapeHtml(item.from_state)}]</span>
+            <span class="text-slate-300">${escapeHtml(item.output)}</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] border ${badgeClass}">${escapeHtml(item.trigger)} &rarr; ${escapeHtml(item.to_state)}</span>
+          </div>
+        `;
+      }).join('');
+      container.scrollTop = container.scrollHeight;
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('btnRefreshStatus').addEventListener('click', fetchStatus);
+      document.getElementById('btnRunAll').addEventListener('click', () => runFarmCycle(null));
+      document.getElementById('filterBotOutput').addEventListener('change', renderOutputConsole);
+      document.getElementById('btnClearOutput').addEventListener('click', () => {
+        uiState.outputs = [];
+        renderOutputConsole();
+      });
+
+      document.getElementById('btnToggleJsonModal').addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/state-machine');
+          const data = await res.json();
+          document.getElementById('jsonModalContent').textContent = JSON.stringify(data, null, 2);
+          document.getElementById('jsonModal').classList.remove('hidden');
+        } catch (err) {
+          notify(`Failed to fetch FSM JSON: ${err.message}`);
+        }
+      });
+      document.getElementById('btnCloseJsonModal').addEventListener('click', () => {
+        document.getElementById('jsonModal').classList.add('hidden');
+      });
+
+      renderOutputConsole();
+      fetchStatus();
+    });
+  </script>
+</body>
+</html>
